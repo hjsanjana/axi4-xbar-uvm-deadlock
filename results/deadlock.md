@@ -18,5 +18,5 @@ Wait-for graph printed by the testbench for seed 1 on the unsafe build:
 [WAIT-FOR]   mem0 takes W only from master 0 next
 [WAIT-FOR]   mem1 takes W only from master 1 next
 [WAIT-FOR]   CYCLE: master 0 -> mem1 -> master 1 -> mem0 -> master 0
-[21635000] %Error: axi_chk.sv:157: Assertion failed in tb_top.g_conn[1].u_chk_m.ap_no_deadlock: DEADLOCK: 5 transactions outstanding (5 writes still owe W data) and no handshake on any channel for 2000 cycles
+[21635000] %Error: axi_chk.sv:171: Assertion failed in tb_top.g_conn[1].u_chk_m.ap_no_deadlock: DEADLOCK: 5 transactions outstanding (5 writes still owe W data) and no handshake on any channel for 2000 cycles
 ```

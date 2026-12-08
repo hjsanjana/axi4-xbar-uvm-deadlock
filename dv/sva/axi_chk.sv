@@ -7,8 +7,8 @@
 //   ap_*_legal        burst/size/len legal, WRAP aligned, INCR inside 4 KiB
 //   ap_no_exokay      no EXOKAY (no exclusive accesses are issued)
 // Transaction tracking
-//   ap_w_has_aw       every W beat belongs to an accepted AW
-//   ap_wlast_count    WLAST on exactly beat len+1 of its burst
+//   ap_wlast_count    WLAST on exactly beat len+1 of its burst; W bursts pair
+//                     with AWs in order, and W may run ahead of its AW
 //   ap_b_after_wlast  a B only for an ID whose write data is complete
 //   ap_r_has_ar       every R beat belongs to an outstanding AR of that ID
 //   ap_rlast_count    RLAST on exactly beat len+1, per ID
@@ -65,6 +65,7 @@ module axi_chk #(
   // ------------------------------------------------------------ transaction tracking
   typedef struct { int id; longint t; bit rd; } ot_t;
   int unsigned aw_len_q[$];       // writes whose data is not complete, AW order
+  int unsigned early_w[$];        // W bursts completed before their AW arrived
   int unsigned aw_id_q[$];
   int unsigned wbeats;
   int unsigned wdone   [256];     // writes with data complete, waiting for B
@@ -80,31 +81,44 @@ module axi_chk #(
 
   always @(posedge clk) begin
     if (!rst_n) begin
-      aw_len_q.delete(); aw_id_q.delete(); ot.delete();
+      aw_len_q.delete(); aw_id_q.delete(); early_w.delete(); ot.delete();
       wbeats = 0; cyc = 0; idle = 0;
       aw_wait = 0; w_wait = 0; b_wait = 0; ar_wait = 0; r_wait = 0;
       for (int i = 0; i < 256; i++) begin wdone[i] = 0; rbeats[i] = 0; ar_len_q[i].delete(); end
     end else begin
       cyc++;
       if (aw_hs) begin
-        aw_len_q.push_back(bus.awlen); aw_id_q.push_back(bus.awid);
         ot.push_back('{id: bus.awid, t: cyc, rd: 0});
+        if (early_w.size() != 0) begin
+          ap_wlast_count_early: assert (early_w[0] == bus.awlen + 1)
+            else $error("W burst of %0d beats sent ahead of an AW with len %0d", early_w[0], bus.awlen);
+          void'(early_w.pop_front());
+          wdone[bus.awid]++;
+        end else begin
+          aw_len_q.push_back(bus.awlen); aw_id_q.push_back(bus.awid);
+        end
       end
+      // W may run ahead of its AW (AXI4 allows either order). Bursts pair
+      // with AWs strictly in order; a burst that finishes before its AW
+      // arrives waits in early_w until the AW does.
       if (w_hs) begin
-        ap_w_has_aw: assert (aw_len_q.size() != 0)
-          else $error("W beat with no outstanding AW");
-        if (aw_len_q.size() != 0) begin
-          wbeats++;
+        automatic int head = early_w.size();   // AW index this burst pairs with
+        wbeats++;
+        if (head < aw_len_q.size()) begin
           if (bus.wlast) begin
-            ap_wlast_count: assert (wbeats == aw_len_q[0] + 1)
-              else $error("WLAST on beat %0d of a %0d-beat burst (id %0h)", wbeats, aw_len_q[0] + 1, aw_id_q[0]);
-            wdone[aw_id_q[0]]++;
-            void'(aw_len_q.pop_front()); void'(aw_id_q.pop_front());
-            wbeats = 0;
+            ap_wlast_count: assert (wbeats == aw_len_q[head] + 1)
+              else $error("WLAST on beat %0d of a %0d-beat burst (id %0h)", wbeats, aw_len_q[head] + 1, aw_id_q[head]);
           end else begin
-            ap_wlast_missing: assert (wbeats < aw_len_q[0] + 1)
-              else $error("no WLAST on beat %0d of a %0d-beat burst", wbeats, aw_len_q[0] + 1);
+            ap_wlast_missing: assert (wbeats < aw_len_q[head] + 1)
+              else $error("no WLAST on beat %0d of a %0d-beat burst", wbeats, aw_len_q[head] + 1);
           end
+        end
+        if (bus.wlast) begin
+          if (head < aw_len_q.size()) begin
+            wdone[aw_id_q[head]]++;
+            void'(aw_len_q.pop_front()); void'(aw_id_q.pop_front());
+          end else early_w.push_back(wbeats);
+          wbeats = 0;
         end
       end
       if (b_hs) begin

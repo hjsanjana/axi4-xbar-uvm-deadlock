@@ -93,7 +93,7 @@ class axi_burst_test extends axi_base_test;
   function new(string name, uvm_component parent); super.new(name, parent); endfunction
   function void configure();
     cfg.fixed_pct = 25; cfg.wrap_pct = 35; cfg.narrow_pct = 45; cfg.unalign_pct = 40;
-    cfg.max_len = 63; cfg.n_txn = 250;
+    cfg.max_len = 63; cfg.n_txn = 250; cfg.early_w = 1;
   endfunction
 endclass
 
@@ -104,12 +104,14 @@ class axi_decerr_test extends axi_base_test;
   function void configure(); cfg.decerr_pct = 40; endfunction
 endclass
 
-// slow masters and slow slaves: VALID gaps, READY throttling everywhere
+// slow masters and slow slaves: VALID gaps, READY throttling everywhere;
+// masters raise WVALID before their AW is accepted
 class axi_backpressure_test extends axi_base_test;
   `uvm_component_utils(axi_backpressure_test)
   function new(string name, uvm_component parent); super.new(name, parent); endfunction
   function void configure();
     cfg.bready_pct = 30; cfg.rready_pct = 30; cfg.gap_pct = 40; cfg.slv_stall = 80; cfg.n_txn = 200;
+    cfg.early_w = 1;
   endfunction
 endclass
 

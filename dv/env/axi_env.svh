@@ -44,6 +44,7 @@ class axi_cfg extends uvm_object;
   int unsigned rready_pct  = 80;
   int unsigned slv_stall   = 24;    // of 128
   int unsigned slv_aw_cap  = 8;     // slave write acceptance capability
+  bit          early_w     = 0;     // raise WVALID without waiting for the AW handshake
   int          slv_pref    = -1;    // >=0: steer most traffic to this slave
   bit          deadlock_pattern = 0;
   function new(string name = "axi_cfg"); super.new(name); endfunction
@@ -133,7 +134,10 @@ class axi_master_driver extends uvm_driver #(axi_item);
       seq_item_port.get_next_item(t);
       while (outstanding >= cfg.max_out) @(vif.mdrv);
       outstanding++;
-      if (t.is_write) awq.push_back(t); else arq.push_back(t);
+      if (t.is_write) begin
+        awq.push_back(t);
+        if (cfg.early_w) wq.push_back(t);   // W may lead AW (AXI4 allows either order)
+      end else arq.push_back(t);
       seq_item_port.item_done();
     end
   endtask
@@ -149,7 +153,7 @@ class axi_master_driver extends uvm_driver #(axi_item);
       do @(vif.mdrv); while (!vif.mdrv.awready);
       vif.mdrv.awvalid <= 0;
       wpend.push_back(t);
-      wq.push_back(t);
+      if (!cfg.early_w) wq.push_back(t);
     end
   endtask
 

@@ -6,6 +6,7 @@
 #   make regress                      every test x SEEDS seeds
 #   make deadlock-demo                W_DEADLOCK_SAFE=0 build: the SVA must
 #                                     catch the write deadlock
+#   make sva-selftest                 checker unit test (legal + illegal traffic)
 #   make bugs                         mutation testing (injected RTL bugs)
 #   make lint
 # -----------------------------------------------------------------------------
@@ -32,7 +33,7 @@ VFLAGS := --binary --timing -j $(JOBS) --top-module tb_top \
           +define+UVM_NO_DPI +define+UVM_REPORT_DISABLE_FILE_LINE \
           +incdir+$(UVM_HOME)/src +incdir+$(SRC)/dv/env +incdir+$(SRC)/dv/tests
 
-.PHONY: all sim sim-unsafe run regress deadlock-demo lint bugs uvm clean
+.PHONY: all sim sim-unsafe run regress deadlock-demo sva-selftest lint bugs uvm clean
 all: sim
 
 uvm:
@@ -64,6 +65,9 @@ regress: sim
 
 deadlock-demo: sim sim-unsafe
 	@./scripts/deadlock_demo.sh $(SIM) $(SIM_UNSAFE) $(BUILD)/deadlock
+
+sva-selftest:
+	@./scripts/sva_selftest.sh $(SRC) $(BUILD)/selftest
 
 lint:
 	$(VERILATOR) --lint-only -Wall -Wno-DECLFILENAME -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM \

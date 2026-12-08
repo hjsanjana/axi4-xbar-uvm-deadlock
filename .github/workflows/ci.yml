@@ -33,6 +33,8 @@ jobs:
           key: uvm-5d72b66
       - name: Lint RTL
         run: make lint
+      - name: SVA checker self-test
+        run: make sva-selftest
       - name: Build UVM testbench
         run: make sim JOBS=$(nproc)
       - name: Regression (9 tests x 3 seeds)

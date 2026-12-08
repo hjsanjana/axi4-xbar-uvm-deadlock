@@ -18,7 +18,7 @@ Runs on open-source tools only: Verilator 5.054 and the CHIPS Alliance UVM port.
 |---|---|
 | **AXI4 crossbar RTL** | AW decoupling queues; round-robin AW/AR/B/R arbitration with grant hold; W routing in AW order; per-ID outstanding tracking with the same-ID hazard rule; internal DECERR slave |
 | **Out-of-order slaves** | 64 KiB memories that reorder responses across IDs (in order within an ID), honour WSTRB and FIXED / INCR / WRAP / narrow / unaligned bursts, with random back-pressure and a write-acceptance limit |
-| **UVM** | Pipelined master agents (independent AW/W/B/AR/R threads, up to 12 in flight, random VALID gaps and READY throttling); passive monitors on all four ports; scoreboard for routing, per-ID ordering, data and DECERR; functional coverage |
+| **UVM** | Pipelined master agents (independent AW/W/B/AR/R threads, up to 12 in flight, random VALID gaps and READY throttling, optional WVALID before AW); passive monitors on all four ports; scoreboard for routing, per-ID ordering, data and DECERR; functional coverage |
 | **SVA** | Handshake stability, legal bursts, WLAST/RLAST beat counts, no B before write data, no phantom responses, and **bounded liveness**: VALID→READY bound, per-transaction age bound, and a no-progress deadlock watchdog |
 | **Deadlock demo** | `make deadlock-demo`: the unsafe build deadlocks and `ap_no_deadlock` fires; the safe build passes the same seeds |
 | **Mutation testing** | 18 injected interconnect bugs, each of which must be caught (CI) |
@@ -93,7 +93,7 @@ checked end to end:
 
 - 22,005 requests routed and 22,005 responses paired between master and slave ports
 - 601,108 read bytes compared against the reference memory
-- 1,695 DECERR transactions and 4,950 out-of-order completions
+- 1,695 DECERR transactions and 4,949 out-of-order completions
 - 0 mismatches and 0 SVA failures
 
 | test | runs | writes / reads | beats | bytes checked | DECERR wr / rd | out-of-order wr / rd | ID-hazard stall cycles aw / ar | W-order stall cycles |
@@ -101,9 +101,9 @@ checked end to end:
 | `axi_random_test` | 3/3 | 867 / 933 | 47,145 | 84,720 | 46 / 34 | 14 / 505 | 1,500 / 18,227 | 16,852 |
 | `axi_same_id_test` | 3/3 | 891 / 909 | 9,740 | 15,526 | 35 / 41 | 18 / 135 | 4,241 / 4,811 | 2,094 |
 | `axi_ooo_test` | 3/3 | 1,223 / 1,177 | 6,088 | 9,856 | 58 / 48 | 123 / 650 | 792 / 2,632 | 3,433 |
-| `axi_burst_test` | 3/3 | 776 / 724 | 26,224 | 34,305 | 21 / 26 | 31 / 285 | 3,191 / 5,115 | 12,655 |
+| `axi_burst_test` | 3/3 | 776 / 724 | 26,224 | 34,305 | 21 / 26 | 31 / 285 | 3,192 / 5,115 | 12,654 |
 | `axi_decerr_test` | 3/3 | 891 / 909 | 47,329 | 51,561 | 368 / 362 | 19 / 338 | 2,843 / 13,146 | 17,100 |
-| `axi_backpressure_test` | 3/3 | 581 / 619 | 31,787 | 54,794 | 24 / 18 | 8 / 344 | 1,972 / 40,374 | 21,662 |
+| `axi_backpressure_test` | 3/3 | 581 / 619 | 31,787 | 54,794 | 24 / 18 | 7 / 344 | 1,984 / 40,400 | 21,664 |
 | `axi_hotspot_test` | 3/3 | 900 / 900 | 14,815 | 23,841 | 37 / 40 | 20 / 561 | 533 / 1,924 | 3,164 |
 | `axi_deadlock_test` | 3/3 | 2,400 / 0 | 6,002 | 0 | 0 / 0 | 168 / 0 | 0 / 0 | 9,204 |
 | `axi_full_test` | 3/3 | 4,497 / 4,503 | 213,169 | 326,505 | 295 / 242 | 88 / 1,643 | 34,049 / 96,051 | 84,107 |
@@ -140,7 +140,7 @@ bookkeeping and prints the wait-for graph (seed 1):
 [WAIT-FOR]   mem0 takes W only from master 0 next
 [WAIT-FOR]   mem1 takes W only from master 1 next
 [WAIT-FOR]   CYCLE: master 0 -> mem1 -> master 1 -> mem0 -> master 0
-%Error: axi_chk.sv:157: Assertion failed in tb_top.g_conn[1].u_chk_m.ap_no_deadlock: DEADLOCK: 5 transactions
+%Error: axi_chk.sv:171: Assertion failed in tb_top.g_conn[1].u_chk_m.ap_no_deadlock: DEADLOCK: 5 transactions
         outstanding (5 writes still owe W data) and no handshake on any channel for 2000 cycles
 ```
 
@@ -173,14 +173,25 @@ One instance sits on each of the four ports.
 | `ap_{aw,w,b,ar,r}_stable` | VALID stays high and the payload stays stable until READY |
 | `ap_{aw,ar}_legal` | legal burst type and size; WRAP length 2/4/8/16 and aligned; INCR inside one 4 KiB page |
 | `ap_no_exokay` | no EXOKAY response (no exclusive accesses are issued) |
-| `ap_w_has_aw` | every W beat belongs to an accepted AW |
-| `ap_wlast_count`, `ap_wlast_missing` | WLAST on exactly beat len+1 |
+| `ap_wlast_count`, `ap_wlast_missing`, `ap_wlast_count_early` | WLAST on exactly beat len+1. W bursts pair with AWs in order, and a W burst may run ahead of its AW (AXI4 allows either order) |
 | `ap_b_after_wlast` | a B only for an ID whose write data has fully arrived (no early or phantom B) |
 | `ap_r_has_ar` | every R beat belongs to an outstanding AR of that ID |
 | `ap_rlast_count`, `ap_rlast_missing` | RLAST on exactly beat len+1, per ID |
 | `ap_{aw,w,b,ar,r}_wait` | **bounded liveness:** VALID never waits more than 4000 cycles for READY |
 | `ap_txn_age` | **bounded liveness:** every transaction completes within 20,000 cycles |
 | `ap_no_deadlock` | **bounded liveness:** with transactions outstanding, some channel handshakes at least every 2000 cycles |
+
+The crossbar never accepts W ahead of its AW, so the regression cannot reach
+every checker path. `make sva-selftest` (also run in CI) drives `axi_chk`
+directly with hand-written traffic:
+
+| mode | traffic | expected result |
+|---:|---|---|
+| 0 | legal: a W burst completes before its AW; an AW arriving mid-burst; a read | no failures |
+| 1 | 3-beat W burst ahead of an AW with len 1 | `ap_wlast_count_early` fires |
+| 2 | B for an ID with no completed write | `ap_b_after_wlast` fires |
+| 3 | AWADDR changes while AWVALID waits | `ap_aw_stable` fires |
+| 4 | a read outstanding with no progress | `ap_no_deadlock` fires |
 
 ## Scoreboard (`dv/env/axi_env.svh`)
 
@@ -216,6 +227,10 @@ make bugs                                 # mutation testing -> results/mutation
 ```
 
 ```bash
+make sva-selftest                         # checker unit test, legal + illegal traffic
+```
+
+```bash
 make lint                                 # verilator -Wall on the RTL
 ```
 
@@ -231,11 +246,43 @@ rtl/axi_err_slave.sv    DECERR default slave
 rtl/axi_mem_slave.sv    out-of-order AXI4 memory slave
 rtl/axi_subsys.sv       DUT: crossbar + two memory slaves
 dv/sva/axi_chk.sv       protocol + bounded-liveness checker
+dv/sva/axi_chk_selftest.sv  directed unit test for the checker
 dv/tb/                  interfaces, tb_top (wait-for graph dump)
 dv/env/axi_env.svh      agents, monitors, scoreboard, coverage
 dv/tests/               sequences and the 9 tests
 scripts/                regression, summary, deadlock demo, mutation testing
 ```
+
+## Spec points and references
+
+The checks follow the AMBA AXI4 rules below. Each was cross-checked against
+the sources listed.
+
+- **W data follows AW order.** AXI4 removed WID and write interleaving, so W
+  data must arrive in the same order as the write addresses. That is why each
+  slave dictates the W order here ([Arm community: removal of WID in AXI4](https://community.arm.com/support-forums/f/embedded-forum/12270/removal-of-wid-s-in-amba-axi4), [AXI4 write data channel](https://community.arm.com/support-forums/f/architectures-and-processors-forum/5497/problems-with-axi4-write-data-channel/13052)).
+- **Read interleaving across IDs is legal.** AXI4 allows R data for different
+  ARIDs to be returned in any order and interleaved. Holding the R grant for a
+  whole burst is a design choice here, not a protocol requirement ([AXI4 read data interleaving](https://community.arm.com/support-forums/f/embedded-forum/3143/axi4---read-data-interleaving/18359)).
+- **Burst rules** (IHI 0022, A3.4.1):
+  - WRAP bursts are 2, 4, 8 or 16 beats with an aligned start
+  - FIXED bursts are at most 16 beats
+  - INCR bursts are at most 256 beats
+  - no burst crosses a 4 KiB boundary
+
+  `ap_*_legal` checks these ([AXI3/AXI4 WRAP burst length](https://community.arm.com/support-forums/f/architectures-and-processors-forum/6566/axi3-axi4-wrap-burst-length), [AMD AXI Protocol Checker PG101](https://docs.amd.com/r/en-US/pg101-axi-protocol-checker/AXI-Protocol-Checks-and-Descriptions)).
+- **Handshakes.** VALID must not depend on READY, and once VALID is high it
+  stays high until the handshake ([ZipCPU: AXI rules](https://zipcpu.com/blog/2021/08/28/axi-rules.html)).
+  No VALID in the crossbar depends on READY.
+- **Interconnect deadlock avoidance.**
+  - The same-ID rule here, one target per ID at a time, is the
+    "Single Slave per ID" scheme AMD's AXI Switch uses to avoid cyclic
+    dependencies ([AMD PG453](https://docs.amd.com/r/en-US/pg453-axi-switch/Cyclic-Dependency-Avoidance)).
+  - `W_DEADLOCK_SAFE` is an additional rule. Per-ID rules do not prevent the
+    W-channel cycle when the AW path is decoupled: the deadlock test uses a
+    different ID per destination and still deadlocks without the rule.
+    Vendors also document AW/W-channel deadlocks in practice
+    ([Altera: AXI channel deadlocks caused by unpipelined interconnects](https://community.altera.com/kb/knowledge-base/axi-channel-deadlocks-caused-by-unpipelined-interconnects/348337)).
 
 ## License
 

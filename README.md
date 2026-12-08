@@ -152,8 +152,8 @@ destinations break that symmetry. Full table: [`results/deadlock.md`](results/de
 ### Mutation testing
 
 The `mutation-testing` workflow injects 18 interconnect bugs, one at a time,
-rebuilds and runs the tests until one fails. **All 18 are caught**: 12 by
-SVA and 6 by the scoreboard. The full table is in
+rebuilds and runs the tests until one fails. **All 18 are caught**: 11 by
+SVA and 7 by the scoreboard. The full table is in
 [`results/mutation.md`](results/mutation.md) (copied from the CI artifact). A
 few examples:
 

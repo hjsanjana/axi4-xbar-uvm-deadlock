@@ -70,7 +70,7 @@ TESTS = ["axi_full_test", "axi_deadlock_test", "axi_same_id_test", "axi_burst_te
 
 
 def first_failure(log):
-    m = re.search(r"Assertion failed in tb_top\.g_conn\[(\d)\]\.u_chk_(m|s)\.(\w+)", log)
+    m = re.search(r"Assertion failed in tb_top\.g_conn\[(\d)\]\.u_chk_(m|s)\.(?:\w+\.)*(\w+)", log)
     if m:
         port = f"master {m.group(1)}" if m.group(2) == "m" else f"mem{m.group(1)}"
         return f"`{m.group(3)}` SVA ({port} port)"

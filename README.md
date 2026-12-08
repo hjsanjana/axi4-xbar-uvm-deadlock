@@ -152,7 +152,20 @@ destinations break that symmetry. Full table: [`results/deadlock.md`](results/de
 ### Mutation testing
 
 The `mutation-testing` workflow injects 18 interconnect bugs, one at a time,
-rebuilds and runs the tests until one fails. Results: [`results/mutation.md`](results/mutation.md).
+rebuilds and runs the tests until one fails. **All 18 are caught**: 12 by
+SVA and 6 by the scoreboard. The full table is in
+[`results/mutation.md`](results/mutation.md) (copied from the CI artifact). A
+few examples:
+
+| injected bug | caught by |
+|---|---|
+| deadlock-avoidance rule removed | `ap_no_deadlock` in `axi_deadlock_test` |
+| same-ID write hazard ignored (one ID outstanding at two slaves) | scoreboard `ORDER` (responses no longer pair up in the same cycle) |
+| B grant not held while BREADY is low | `ap_b_stable` |
+| outstanding-write counter never decremented | `ap_aw_wait` (bounded liveness) |
+| master's W-destination FIFO popped every beat instead of on WLAST | `ap_no_deadlock` |
+| memory ignores WSTRB / WRAP does not wrap / FIXED increments | scoreboard `DATA` |
+| unmapped space aliased onto the slaves | scoreboard `ROUTE` |
 
 The first CI run killed 16 of 18. Both survivors were **equivalent mutants**,
 so they were replaced:

@@ -6,6 +6,14 @@ rebuild the UVM testbench and check that the environment catches every one.
 
 A mutant is killed when any test fails: scoreboard mismatch, protocol SVA,
 bounded-liveness SVA or driver error. Results -> results/mutation.md
+
+Two earlier candidates turned out to be equivalent mutants and were replaced:
+  * dropping the W destination check (wd_head[m] == t): with W_DEADLOCK_SAFE=1
+    every pending W burst of a master targets one slave, so wo_head[t] == m
+    already implies it
+  * not realigning unaligned INCR beats: the memory indexes 32-bit words with
+    addr[15:2], and an unaligned offset below the transfer size never
+    crosses a word, so the behaviour is identical
 """
 import argparse
 import os
@@ -28,8 +36,8 @@ MUTANTS = [
      "ar_haz[m]  = rcnt[m][m_arid[m]] != 0 &&", "ar_haz[m]  = 1'b0 && rcnt[m][m_arid[m]] != 0 &&"),
     ("master index dropped from the slave-side AWID", XB,
      "t_awid[t]    = {aw_pick[t], awq[t][aw_pick[t]][0].id};", "t_awid[t]    = {MW'(0), awq[t][aw_pick[t]][0].id};"),
-    ("W beats forwarded without checking the master's current destination", XB,
-     "if (wo_n[t] != 0 && wd_n[m] != 0 && wd_head[m] == TW'(t)) begin", "if (wo_n[t] != 0 && wd_n[m] != 0) begin"),
+    ("master's W-destination FIFO popped on every beat, not on WLAST", XB,
+     "automatic logic pop = w_hs[m] && m_wlast[m];", "automatic logic pop = w_hs[m];"),
     ("slave W-order FIFO records the previous arbitration winner", XB,
      "wo_q[t][wo_wp[t]] <= aw_pick[t];", "wo_q[t][wo_wp[t]] <= aw_last[t];"),
     ("B routed on the wrong ID bit", XB,
@@ -54,8 +62,8 @@ MUTANTS = [
      "return lower + ((start - lower + 32'(n) * bytes) & (total - 1));", "return start + 32'(n) * bytes;"),
     ("FIXED bursts increment", PKG,
      "      BURST_FIXED: return start;\n", ""),
-    ("unaligned INCR beats not realigned to the transfer size", PKG,
-     "default: return (n == 0) ? start : aligned + 32'(n) * bytes;", "default: return start + 32'(n) * bytes;"),
+    ("narrow INCR bursts step 4 bytes per beat", PKG,
+     "default: return (n == 0) ? start : aligned + 32'(n) * bytes;", "default: return (n == 0) ? start : aligned + 32'(n) * 4;"),
 ]
 TESTS = ["axi_full_test", "axi_deadlock_test", "axi_same_id_test", "axi_burst_test", "axi_decerr_test",
          "axi_ooo_test", "axi_backpressure_test", "axi_hotspot_test"]

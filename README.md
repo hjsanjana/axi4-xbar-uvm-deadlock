@@ -154,6 +154,16 @@ destinations break that symmetry. Full table: [`results/deadlock.md`](results/de
 The `mutation-testing` workflow injects 18 interconnect bugs, one at a time,
 rebuilds and runs the tests until one fails. Results: [`results/mutation.md`](results/mutation.md).
 
+The first CI run killed 16 of 18. Both survivors were **equivalent mutants**,
+so they were replaced:
+
+- **Dropping the crossbar's W destination check.** Under
+  `W_DEADLOCK_SAFE=1`, all of a master's pending W bursts target one slave, so
+  "slave t expects master m next" already implies "master m's next burst goes
+  to t". The check is redundant on the shipped build.
+- **Not realigning unaligned INCR beats.** The memory indexes 32-bit words, and
+  an offset smaller than the transfer size never crosses a word.
+
 ## SVA checker (`dv/sva/axi_chk.sv`)
 
 One instance sits on each of the four ports.
